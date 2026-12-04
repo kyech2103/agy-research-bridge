@@ -24,6 +24,13 @@
 
 ## 아키텍처 흐름
 
+![Gemini Web Research Bridge Architecture (KR)](docs/architecture-diagram-ko.jpg)
+
+> 🌐 **English Diagram:** [docs/architecture-diagram.jpg](docs/architecture-diagram.jpg)
+
+<details>
+<summary>텍스트/Mermaid 다이어그램으로 보기</summary>
+
 ```mermaid
 flowchart LR
     A["Antigravity / Claude Code<br/>(/deep-research-web)"] -->|"1. 모드 자동 분기<br/>(research / reason)"| B["web_research.py send<br/>(SMTP + 3분 쿨다운 + 파일락)"]
@@ -33,6 +40,8 @@ flowchart LR
     E -->|"5. IMAP 폴링(토큰 0)<br/>MIME 정제 + TIMING 계측"| F["web_research.py fetch"]
     F -->|"6. 전문 저장 + 80% 압축 요약<br/>(AUDIT_* + OMITTED_SECTIONS)"| A
 ```
+
+</details>
 
 ---
 
@@ -68,6 +77,8 @@ gemini-web-research-bridge/
 ├── tests/
 │   └── test_web_research.py                       # 정제·요약·TIMING·감사메타 단위 테스트
 └── docs/
+    ├── architecture-diagram-ko.jpg                # 전체 아키텍처 다이어그램 (한글)
+    ├── architecture-diagram.jpg                   # 전체 아키텍처 다이어그램 (영문)
     ├── SETUP_GUIDE.md                             # 처음부터 끝까지 단계별 설치 가이드
     └── ARCHITECTURE.md                            # 설계 원리, MIME 버그 원인, 캘리브레이션 기록
 ```
