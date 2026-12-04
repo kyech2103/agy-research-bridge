@@ -1,0 +1,21 @@
+# Secrets & local runtime state (NEVER commit)
+.env
+.env.*
+!.env.example
+usage.json
+.send.lock
+reports/
+_handoff/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
