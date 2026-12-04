@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Installs gemini-web-research-bridge (web_research.py, .env template, and AGY/Claude Code skills).
+    Installs agy-research-bridge (web_research.py, .env template, and AGY/Claude Code skills).
 .PARAMETER Target
     Which agent skill(s) to install: all (default), antigravity, or claude.
 .EXAMPLE

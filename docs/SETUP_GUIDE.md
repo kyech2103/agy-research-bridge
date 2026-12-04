@@ -1,6 +1,6 @@
 # 단계별 설치 및 설정 가이드 (Setup Guide)
 
-이 문서는 `gemini-web-research-bridge`를 **Windows(PowerShell)** 및 **macOS/Linux(Bash)** 환경에서 처음 설정하는 전체 절차를 안내합니다.
+이 문서는 `agy-research-bridge`를 **Windows(PowerShell)** 및 **macOS/Linux(Bash)** 환경에서 처음 설정하는 전체 절차를 안내합니다.
 
 ---
 

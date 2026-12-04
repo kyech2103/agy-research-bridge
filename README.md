@@ -1,4 +1,4 @@
-# Gemini Web Research Bridge (`deep-research-web`)
+# AGY Research Bridge for Gemini (`deep-research-web`)
 
 > **Stdlib-only, 3-Phase Forced-Depth Web Research & Architectural Reasoning Bridge for Antigravity (AGY) and Claude Code**
 >
@@ -24,7 +24,7 @@
 
 ## 아키텍처 흐름
 
-![Gemini Web Research Bridge Architecture (KR)](docs/architecture-diagram-ko.jpg)
+![AGY Research Bridge Architecture (KR)](docs/architecture-diagram-ko.jpg)
 
 > 🌐 **English Diagram:** [docs/architecture-diagram.jpg](docs/architecture-diagram.jpg)
 
@@ -60,7 +60,7 @@ flowchart LR
 ## 폴더 구조
 
 ```text
-gemini-web-research-bridge/
+agy-research-bridge/
 ├── README.md
 ├── LICENSE
 ├── .gitignore

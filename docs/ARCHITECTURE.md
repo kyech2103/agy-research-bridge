@@ -1,8 +1,8 @@
 # 아키텍처 및 설계 원리 (Architecture & Calibration Notes)
 
-이 문서는 `gemini-web-research-bridge`가 단순 프롬프트 래퍼와 다른 핵심 설계 결정과 실측 데이터를 정리합니다.
+이 문서는 `agy-research-bridge`가 단순 프롬프트 래퍼와 다른 핵심 설계 결정과 실측 데이터를 정리합니다.
 
-![Gemini Web Research Bridge Architecture (KR)](architecture-diagram-ko.jpg)
+![AGY Research Bridge Architecture (KR)](architecture-diagram-ko.jpg)
 
 > 🌐 English version: [architecture-diagram.jpg](architecture-diagram.jpg)
 
