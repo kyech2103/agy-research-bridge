@@ -33,16 +33,16 @@
 
 ## v2에서 무엇이 달라졌나요?
 
-v1이 범용 1-Pass 심층 조사 브리지였다면, **v2는 코딩·컴퓨터·시스템 엔지니어링에 전면 특화**하고 2025~2026 멀티에이전트·딥리서치 실증 연구(Context Rot, Verbatim-Quote, Discard-All 리셋, 3-Tier Triage QA)를 반영했습니다.
+v1은 주제를 가리지 않는 1회 조사 도구였습니다. v2는 **코딩·개발 조사에 집중**하고, v1을 쓰면서 겪은 문제(한 번에 너무 많이 조사시키면 검증이 빠지고 시간 초과가 나는 문제 등)를 고쳤습니다. 자세한 내용은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
-- **원스톱 2-Pass 클린 반증 (`--depth ultra`, 5시간 한도 내 2회 풀파워 타깃)**:
-  - **Pass 1** (20~24회 뼈+살 탐색 + `Soft-Deadline Circuit Breaker` 4분/24회) → **로컬 Python AI 토큰 0% 기계 검수** (`urllib` 6스레드 HTTP 404 전수 체크 + Flash-Lite 무음 강등 카나리 체크) → **Pass 2** (`Discard-All` 클린 컨텍스트 14~18회: 404 URL 1:1 대체 + 코드/CLI 플래그/설정 키/OS 호환성 적대 반증 + **임의 삭제 금지 3티어 Triage QA** + 완결 최종본).
-  - Pass 2 지연/실패 시에도 Pass 1 원본(`*_pass1.md`)으로 무손실 자동 폴백됩니다.
-- **고밀도 1-Pass (`--depth deep`) 강화**:
-  - 유효 조회 **18~24회**(4분 Soft-Deadline) + `QUOTE:"..."` 5단어+ 원문 인용 강제 + 주력안과 공유 장애점(SPOF)이 0인 **플랜 B** + 로컬 5분 검증용 **`Cheapest Kill-Test`** 명령어 필수 수록.
-- **제로-토큰 로컬 기계 검수 내장**:
-  - `fetch` 및 `send --wait` 완료 시 자동으로 **`CANARY`**(분량·URL·원문 인용·`AUDIT_COUNTS` 기반 무음 강등 감지)와 **`URL_HEALTH`**(`checked`, `ok`, `restricted`, `dead404`)를 출력합니다.
-- **외부 의존성 0개 · 대기 토큰 0**: Python 표준 라이브러리(`smtplib`, `imaplib`, `urllib`, `concurrent.futures`)만 사용합니다.
+- **2단계 조사 (`--depth ultra`)**
+  - 1차 조사: 공식 문서와 실제 장애 사례를 20~24번 찾아봅니다. 4분이 지나거나 24번을 채우면 바로 결과를 저장합니다.
+  - 로컬 점검: 내 컴퓨터의 Python이 1차 결과의 링크를 6개씩 동시에 열어 404를 찾고, 결과가 비정상적으로 짧거나 근거가 없는지 봅니다. AI 사용량은 들지 않습니다.
+  - 2차 조사: 1차 대화를 버리고 새로 시작해 14~18번 더 찾아봅니다. 죽은 링크를 대체하고, 코드·CLI 옵션·설정 이름·OS 호환성이 맞는지 반박해 보고, 주장마다 근거 있음 / 확인 필요 / 근거와 모순을 표시합니다. 확인되지 않은 내용도 지우지 않고 표시만 합니다.
+  - 2차 조사가 늦어지거나 실패하면 1차 결과(`*_pass1.md`)를 그대로 돌려줍니다.
+- **1단계 조사 (`--depth deep`)**: 18~24번 찾아보고, 출처 원문 인용, 같은 약점이 없는 차선책, 5분 안에 직접 돌려 볼 수 있는 검증 명령을 반드시 넣게 합니다.
+- **자동 점검 결과 출력**: `fetch`나 `send --wait`가 끝나면 `CANARY`(결과가 부실한지)와 `URL_HEALTH`(링크 점검: 확인 수, 정상, 접근 제한, 404)를 함께 보여 줍니다.
+- **외부 패키지 없음**: Python 표준 라이브러리(`smtplib`, `imaplib`, `urllib`, `concurrent.futures`)만 씁니다.
 
 ---
 
@@ -65,17 +65,17 @@ v1이 범용 1-Pass 심층 조사 브리지였다면, **v2는 코딩·컴퓨터�
 > 🌐 **English Diagram:** [docs/architecture-diagram.jpg](docs/architecture-diagram.jpg)
 
 <details>
-<summary>v2 원스톱 2-Pass (`--depth ultra`) 흐름 Mermaid 다이어그램</summary>
+<summary>2단계 조사(`--depth ultra`) 흐름 다이어그램</summary>
 
 ```mermaid
 flowchart LR
-    A["Antigravity / Claude Code<br/>(/deep-research-web)"] -->|"1. --mode research|reason<br/>--depth ultra|deep|standard"| B["web_research.py send<br/>(SMTP + 3분 쿨다운 + 파일락)"]
-    B -->|"2. Pass 1 트리거 메일<br/>[AGY-RESEARCH]"| C["Gmail Inbox"]
-    C -->|"3. Gmail 모니터 자동 실행<br/>(4 Neon · 4분/24회 Soft-Deadline)"| D["Gemini Web Scheduled Action<br/>(Pass 1: 뼈+살 + Verbatim Quote)"]
-    D -->|"4. Draft 저장 전용<br/>[AGY-REPORT] (발송 금지)"| E["Gmail Drafts"]
-    E -->|"5. IMAP 폴링(토큰 0)<br/>MIME 정제 + HTTP 404/카나리 검수"| F["web_research.py<br/>(Pass 1 백업 + 404 목록 추출)"]
-    F -->|"6. (--depth ultra 시 자동)<br/>Discard-All Pass 2 발송"| C
-    F -->|"7. 최종 전문 저장 + 80% 압축 요약<br/>(CANARY + URL_HEALTH + 3티어 QA)"| A
+    A["Antigravity / Claude Code<br/>(/deep-research-web)"] -->|"1. 질문 넘김<br/>--mode, --depth 지정"| B["web_research.py send<br/>(메일 발송 · 3분 간격 · 동시 발송 잠금)"]
+    B -->|"2. 조사 요청 메일<br/>[AGY-RESEARCH]"| C["Gmail 받은편지함"]
+    C -->|"3. 메일이 오면 자동 실행<br/>(4 Neon · 최대 4분/24회 조사)"| D["Gemini 예약 작업<br/>(1차 조사: 공식 문서 + 장애 사례 + 원문 인용)"]
+    D -->|"4. 보고서를 임시보관함에만 저장<br/>[AGY-REPORT] (메일 발송 안 함)"| E["Gmail 임시보관함"]
+    E -->|"5. IMAP으로 가져오기 (AI 사용량 없음)<br/>본문 정리 + 링크 404·부실 결과 점검"| F["web_research.py<br/>(1차 결과 보관 + 죽은 링크 목록)"]
+    F -->|"6. --depth ultra면 자동으로<br/>새 맥락에서 2차 조사 요청"| C
+    F -->|"7. 전문은 로컬 저장, 요약만 반환<br/>(CANARY + URL_HEALTH)"| A
 ```
 
 </details>
@@ -84,16 +84,16 @@ flowchart LR
 
 ## 모드·깊이별 운용 가이드 (Google AI Pro 5시간 한도 기준)
 
-> **수치 성격 구분**: 아래의 조회 횟수(`8~12회`, `18~24회`, `34~42회`)와 4분 Soft-Deadline은 **프롬프트가 모델에 지시하는 목표치**이며 Python 코드가 강제하는 값이 아닙니다. 반면 2-Pass 오케스트레이션, 3분 쿨다운, 일일 상한, HTTP 404/SSRF 검사, 카나리 체크는 `web_research.py`가 **코드로 강제**합니다.
+> **수치 성격 구분**: 아래의 조회 횟수(`8~12회`, `18~24회`, `34~42회`)와 4분 제한은 **프롬프트로 모델에 요청하는 목표치**이며 Python 코드가 강제하는 값이 아닙니다. 반면 2단계 조사 진행, 3분 간격, 일일 상한, 링크 404 점검과 내부망 접근 차단, 부실 결과 점검은 `web_research.py`가 **코드로 강제**합니다.
 
 | 깊이 (`--depth`) | 호출 구성 (코드 강제) | 목표 검색·열람 (프롬프트 지시) | 예상 소요 | 권장 용도 |
 | :--- | :--- | :---: | :---: | :--- |
-| **`ultra`** (v2 풀파워) | **원스톱 2-Pass** (Pass 1 + 로컬 404/카나리 검수 + Discard-All Pass 2 3티어 QA) | **34~42회** (20~24 + 14~18) | **8~12분** | 중요한 코딩 설계, 복합 버그, 장기 의존성 결정 (5시간 창 2회+ 타깃) |
-| **`deep`** (고밀도 1-Pass) | 1-Pass 2라운드 (뼈+살 + 반례 + 플랜 B + Kill-Test + 로컬 404/카나리 검수) | **18~24회** (4분 Soft-Deadline) | **4~6분** | 일상적 최신 스펙/실전 장애 조사 및 아키텍처 검토 |
-| **`standard`** (경량) | 1-Pass 1라운드 빠른 교차검증 | **8~12회** | **2~4분** | 가벼운 버전·옵션 확인 |
+| **`ultra`** (가장 꼼꼼) | 2단계 조사 (1차 조사 → 로컬 링크·부실 점검 → 새 맥락에서 2차 반박·보완) | **34~42회** (20~24 + 14~18) | **8~12분** | 중요한 설계 결정, 복잡한 버그, 오래 쓸 라이브러리 선택 (5시간 한도 안에서 2회 이상 가능) |
+| **`deep`** (기본) | 1단계 조사 (공식 문서·장애 사례 + 반례 + 차선책 + 5분 검증 명령 + 로컬 링크·부실 점검) | **18~24회** (최대 4분) | **4~6분** | 평소의 최신 스펙·장애 조사, 구조 검토 |
+| **`standard`** (가벼움) | 1단계 빠른 확인 | **8~12회** | **2~4분** | 버전·옵션 정도의 간단한 확인 |
 
-- **`--mode research`**: 최신 공식 스펙·API/SDK 릴리스 노트(뼈) + GitHub Issues/PR·OS 장애·워크어라운드(살) + 공식 vs 실전 갭 분석
-- **`--mode reason`**: 구조·아키텍처 설계, 2회 이상 재발하는 복합 버그 근본 원인 분석, 상호 배타적 대안 3개+ 비교 + Red-Team 반례 공격 3건
+- **`--mode research`**: 최신 공식 문서·API/SDK 릴리스 노트 + GitHub Issues/PR·OS 장애·우회 방법을 찾고, 공식 설명과 실제 동작이 어디서 다른지 정리합니다.
+- **`--mode reason`**: 구조·설계 결정이나 두 번 이상 재발한 버그의 원인을 분석합니다. 서로 다른 대안 3개 이상을 비교하고, 각 안을 깨뜨리는 반례 3건을 찾습니다.
 
 ---
 
@@ -106,7 +106,7 @@ agy-research-bridge/
 ├── .gitignore
 ├── .env.example                                   # Gmail 앱 비밀번호 설정 템플릿
 ├── scripts/
-│   ├── web_research.py                            # Zero-dependency SMTP/IMAP + 2-Pass + 404/Canary 브리지
+│   ├── web_research.py                            # 메일 발송·회수, 2단계 조사, 링크·부실 점검 (표준 라이브러리만)
 │   ├── install.ps1                                # Windows 원클릭 설치 스크립트
 │   └── install.sh                                 # macOS / Linux 원클릭 설치 스크립트
 ├── prompts/
