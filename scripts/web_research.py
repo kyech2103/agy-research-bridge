@@ -11,10 +11,12 @@ import datetime
 import email
 import html
 import imaplib
+import ipaddress
 import json
 import os
 import re
 import smtplib
+import socket
 import subprocess
 import sys
 import time
@@ -26,7 +28,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -470,17 +472,79 @@ def cmd_status(_args, cfg: dict[str, str]) -> None:
         print(f"DRIVE_LOCAL_DIR: {drive_dir} ({'EXISTS' if drive_dir.exists() else 'MISSING'})")
 
 
+def _is_public_ip(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return bool(
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def _is_public_http_host(url: str, resolve_dns: bool = False) -> bool:
+    """Block localhost, private/link-local/reserved IPs, and internal suffixes (SSRF guard)."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or "..." in url:
+        return False
+    if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal", ".localhost")):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return _is_public_ip(host)
+    except ValueError:
+        pass
+    if "." not in host:
+        return False
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        except OSError:
+            return True  # Let probe report unreachable/DNS failure cleanly
+        addrs = {info[4][0] for info in infos if info and info[4]}
+        if not addrs:
+            return False
+        if not all(_is_public_ip(a) for a in addrs):
+            return False
+    return True
+
+
+def _classify_http_error_code(code: int) -> str:
+    """Classify HTTP error status: only 404/410 are dead links; 5xx/401/403/429 are restricted/transient."""
+    if code in (404, 410):
+        return "dead"
+    return "restricted"
+
+
+class _SafePublicRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_public_http_host(newurl, resolve_dns=True):
+            raise URLError("PRIVATE_IP_REDIRECT_BLOCKED")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _verify_urls_http(markdown_text: str, max_urls: int = MAX_URLS_TO_VERIFY) -> dict:
-    """Zero-token mechanical HTTP 404 link check via stdlib urllib + thread pool."""
+    """Zero-token mechanical HTTP 404 link check via stdlib urllib + thread pool (with SSRF guard)."""
     raw_urls = re.findall(r"https?://[^\s)>\]\"',;`]+", markdown_text or "", flags=re.I)
     unique: list[str] = []
     seen: set[str] = set()
     for u in raw_urls:
         clean = u.rstrip(".,;:")
-        parsed = urlparse(clean)
-        if not parsed.netloc or "." not in parsed.netloc or "..." in clean:
+        if not _is_public_http_host(clean, resolve_dns=False):
             continue
-        if clean not in seen and not re.match(r"^https?://(?:localhost|127\.0\.0\.1)\b", clean, re.I):
+        if clean not in seen:
             seen.add(clean)
             unique.append(clean)
 
@@ -488,23 +552,26 @@ def _verify_urls_http(markdown_text: str, max_urls: int = MAX_URLS_TO_VERIFY) ->
     ok = 0
     restricted = 0
     dead: list[tuple[str, str]] = []
+    opener = build_opener(_SafePublicRedirectHandler())
 
     def _probe(url: str) -> tuple[str, str]:
+        if not _is_public_http_host(url, resolve_dns=True):
+            return ("restricted", "PRIVATE_IP_BLOCKED")
         req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; AgyResearchLinkCheck/2.0)"})
         try:
-            with urlopen(req, timeout=8) as resp:
+            with opener.open(req, timeout=8) as resp:
                 code = getattr(resp, "status", 200) or 200
                 return ("ok" if 200 <= code < 400 else "restricted", str(code))
         except HTTPError as e:
-            if e.code in (401, 403, 405, 429):
-                return ("restricted", str(e.code))
-            if e.code in (404, 410) or e.code >= 500:
-                return ("dead", str(e.code))
-            return ("restricted", str(e.code))
+            return (_classify_http_error_code(e.code), str(e.code))
         except URLError as e:
             reason_s = str(e.reason)
-            if "CERTIFICATE_VERIFY_FAILED" in reason_s or "SSL" in reason_s.upper():
-                return ("restricted", "SSL_VERIFY")
+            if (
+                "CERTIFICATE_VERIFY_FAILED" in reason_s
+                or "SSL" in reason_s.upper()
+                or "PRIVATE_IP_REDIRECT_BLOCKED" in reason_s
+            ):
+                return ("restricted", "SSL_OR_BLOCKED")
             return ("dead", f"ERR:{reason_s[:40]}")
         except Exception as e:
             return ("dead", f"ERR:{str(e)[:40]}")

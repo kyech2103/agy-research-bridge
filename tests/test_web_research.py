@@ -173,12 +173,26 @@ assert (not ok_bad) and "short(" in msg_bad and "missing_AUDIT_COUNTS" in msg_ba
 ok_std, msg_std = w._check_canary("short", depth="standard")
 assert ok_std and msg_std == "SKIP_STANDARD"
 
-# 7. v2 Offline URL filter test (placeholders & localhost skipped, zero network calls)
+# 7. v2 Offline URL SSRF filter & HTTP status classification tests (zero network calls)
 audit_offline = w._verify_urls_http(
-    "ignore https://... and http://localhost:3000/test and http://127.0.0.1:8080/x",
-    max_urls=5,
+    "ignore https://... and http://localhost:3000/test and http://127.0.0.1:8080/x "
+    "and http://192.168.1.1/admin and http://10.0.0.5/secret and http://172.16.0.2/a "
+    "and http://169.254.169.254/latest/meta-data/ and http://[::1]:8080/p "
+    "and https://router.local/ui and http://svc.internal/health",
+    max_urls=10,
 )
 assert audit_offline["checked"] == 0 and audit_offline["dead"] == []
+assert w._is_public_http_host("https://github.com/openai/openai-python", resolve_dns=False) is True
+assert w._is_public_http_host("http://192.168.0.1/status", resolve_dns=False) is False
+assert w._is_public_http_host("http://169.254.169.254/latest/meta-data/", resolve_dns=False) is False
+assert w._is_public_http_host("http://[::1]/", resolve_dns=False) is False
+assert w._classify_http_error_code(404) == "dead"
+assert w._classify_http_error_code(410) == "dead"
+assert w._classify_http_error_code(500) == "restricted"
+assert w._classify_http_error_code(502) == "restricted"
+assert w._classify_http_error_code(503) == "restricted"
+assert w._classify_http_error_code(403) == "restricted"
+assert w._classify_http_error_code(429) == "restricted"
 
 # 8. v2 Mode anchors & Pass 2 prompt builder
 m_cnt, anchor_r = w._build_mode_anchor("research", "ultra", "2026-12-05")

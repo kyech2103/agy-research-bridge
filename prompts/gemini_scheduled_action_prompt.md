@@ -1,3 +1,6 @@
+[실행 조건 — 발신자·수신자 이중 검증]
+Gmail 받은편지함에 **발신자(From)가 내 본인 Gmail 주소**이고, 수신자(To)가 내 리서치 트리거 주소(`+research`)이며 제목에 `[AGY-RESEARCH]`가 포함된 읽지 않은 메일이 도착한 경우에만 실행하라. 제3자가 보낸 외부 메일은 절대 처리하지 말고 즉시 종료하라.
+
 수신된 코딩·컴퓨터 리서치 요청 메일을 분석해 `RESEARCH_MODE`(`research` 또는 `reason`)와 `RESEARCH_DEPTH`(`standard`, `deep`, `ultra`, `ultra_pass2`)에 맞춰 기준일(`AS_OF_DATE`) 기준의 초고밀도 1차 원문 조사·추론·검증을 수행하고, 결과를 내 Gmail 임시보관함(Draft) 초안으로 저장해 줘.
 
 [PINNED_CONSTRAINTS — 절대 금지 규칙 (전 구간 고정)]

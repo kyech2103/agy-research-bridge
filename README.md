@@ -64,7 +64,9 @@ flowchart LR
 
 ## 모드·깊이별 운용 가이드 (Google AI Pro 5시간 한도 기준)
 
-| 깊이 (`--depth`) | 호출 구성 | 유효 검색·열람 | 평균 소요 | 권장 용도 |
+> **수치 성격 구분**: 아래의 조회 횟수(`8~12회`, `18~24회`, `34~42회`)와 4분 Soft-Deadline은 **프롬프트가 모델에 지시하는 목표치**이며 Python 코드가 강제하는 값이 아닙니다. 반면 2-Pass 오케스트레이션, 3분 쿨다운, 일일 상한, HTTP 404/SSRF 검사, 카나리 체크는 `web_research.py`가 **코드로 강제**합니다.
+
+| 깊이 (`--depth`) | 호출 구성 (코드 강제) | 목표 검색·열람 (프롬프트 지시) | 예상 소요 | 권장 용도 |
 | :--- | :--- | :---: | :---: | :--- |
 | **`ultra`** (v2 풀파워) | **원스톱 2-Pass** (Pass 1 + 로컬 404/카나리 검수 + Discard-All Pass 2 3티어 QA) | **34~42회** (20~24 + 14~18) | **8~12분** | 중요한 코딩 설계, 복합 버그, 장기 의존성 결정 (5시간 창 2회+ 타깃) |
 | **`deep`** (고밀도 1-Pass) | 1-Pass 2라운드 (뼈+살 + 반례 + 플랜 B + Kill-Test + 로컬 404/카나리 검수) | **18~24회** (4분 Soft-Deadline) | **4~6분** | 일상적 최신 스펙/실전 장애 조사 및 아키텍처 검토 |
@@ -140,7 +142,7 @@ MAX_WAIT_SECONDS=1200
 > `/scheduled` 페이지에서 바로 새 작업을 만들면 모델 선택기가 없어 하위 모델로 고정될 수 있습니다. **`gemini.google.com/app`의 `태스크` 탭에서 원하는 상위 모델(예: `4 Neon`)을 선택한 상태로 예약 작업을 생성**한 뒤, `/scheduled`에서 프롬프트를 편집·확인하는 것을 권장합니다.
 
 1. [gemini.google.com/app](https://gemini.google.com/app)에서 상위 모델(`4 Neon`)을 선택한 상태로 Gmail 모니터 예약 작업을 생성합니다([공식 도움말](https://support.google.com/gemini/answer/17094710)).
-2. **트리거 조건**: `to:your-email+research@gmail.com` 이메일 수신 시 (제목에 `[AGY-RESEARCH]` 포함).
+2. **트리거 조건 (보안 필수)**: `from:your-email@gmail.com to:your-email+research@gmail.com` 이메일 수신 시 (제목에 `[AGY-RESEARCH]` 포함). **반드시 `from:` 본인 주소를 함께 지정**해 외부 발신자의 프롬프트 주입 및 쿼터 소모를 차단하세요.
 3. **계획(프롬프트)**: [prompts/gemini_scheduled_action_prompt.md](prompts/gemini_scheduled_action_prompt.md) 전문을 붙여넣고 저장 후 새로고침해 반영을 확인합니다.
 
 ### 4) 연결 및 테스트 확인
@@ -163,6 +165,7 @@ python ~/.agy_research/web_research.py send \
 ## 보안 및 주의사항
 
 - **절대 비밀정보 전송 금지**: `.env`, API 키, 비밀번호, 사내 비공개 도메인·개인정보는 질문에 넣지 말고 일반화합니다(`SKILL.md`에 강제 규칙 내장).
+- **외부 트리거 차단 & SSRF 방어**: Gemini 모니터에 `from:` 본인 발신자 조건을 강제하고, 로컬 HTTP 404 검수(`_verify_urls_http`)는 사설 IP(`10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `::1` 등)·내부 호스트·리다이렉트를 사전에 차단합니다.
 - **발송 차단(Draft Only)**: 제미나이 예약 프롬프트는 외부 이메일 발송(`Send`)과 원격 셸 실행을 금지하고, 오직 본인 Gmail **임시보관함 초안 저장**만 수행하도록 제한되어 있습니다.
 - **남발 방지**: 로컬에서 일일 상한(`DAILY_LIMIT=20`), 3분 쿨다운(`COOLDOWN_MINUTES=3`), 동시 발송 파일 락(`.send.lock`)을 자동 강제합니다.
 - **`.env` 보호**: `.gitignore`가 `.env`, `usage.json`, `reports/`, `_handoff/`를 차단합니다.

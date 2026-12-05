@@ -85,7 +85,7 @@ python ~/.agy_research/web_research.py status
 1. 브라우저에서 [gemini.google.com/app](https://gemini.google.com/app)에 Step 1과 동일한 계정으로 로그인합니다.
 2. 입력창의 **`태스크`**(또는 채팅) 모드에서 상위 모델(**`4 Neon`**)이 선택되어 있는지 확인합니다.
 3. 이 상태에서 Gmail 모니터 예약 작업을 생성합니다:
-   - **트리거 조건**: `to:your-email+research@gmail.com` 이메일 수신 시 (제목에 `[AGY-RESEARCH]` 포함)
+   - **트리거 조건 (보안 필수)**: `from:your-email@gmail.com to:your-email+research@gmail.com` 이메일 수신 시 (제목에 `[AGY-RESEARCH]` 포함) — `from:`을 누락하면 제3자가 트리거 주소로 메일을 보내 쿼터를 소모하거나 프롬프트 주입을 시도할 수 있습니다.
 4. 생성 후 [gemini.google.com/scheduled](https://gemini.google.com/scheduled)로 이동해 해당 작업을 클릭합니다.
 5. **계획(프롬프트)** 입력칸에 [../prompts/gemini_scheduled_action_prompt.md](../prompts/gemini_scheduled_action_prompt.md) 전문을 붙여넣고 **저장**합니다.
 6. 페이지를 새로고침해 프롬프트가 유지되는지 확인하고, **`채팅으로 이동`**을 눌러 연결된 채팅의 모델이 **`Neon`**인지 최종 확인합니다.

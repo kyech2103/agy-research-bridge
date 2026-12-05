@@ -26,7 +26,7 @@
    - Phase 0(환경·제약 고정) → Phase 1(공식 스펙 `뼈` + GitHub/커뮤니티 장애 `살` + Absence-First 반례 다축 탐색) → Phase 2(강제 Round 2 원문 대조) → 플랜 B(`Zero-Shared-SPOF`) + 로컬 5분 검증용 `Cheapest Kill-Test` 포함 초안 저장.
    - 회수 즉시 `*_pass1.md` 백업 생성(Pass 2 지연·실패 시 무손실 폴백 보장).
 2. **로컬 Python 기계 검수 (AI 토큰 0%)**:
-   - `_verify_urls_http()`: 보고서 내 고유 URL 최대 20개를 `urllib` 6스레드로 병렬 점검해 `ok` / `restricted`(401/403/405/429/SSL) / `dead404`(404/410/5xx)로 분류.
+   - `_verify_urls_http()`: 보고서 내 고유 URL 최대 20개를 `urllib` 6스레드로 병렬 점검해 `ok` / `restricted`(401/403/405/429/5xx 일시 장애/SSL) / `dead404`(404/410)로 분류. 요청 전 및 리다이렉트 시 `socket.getaddrinfo` + `ipaddress`로 사설·루프백·링크로컬 IP(`10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `::1` 등) 접근을 원천 차단(SSRF 방어).
    - `_check_canary()`: 본문 길이, 고유 URL 수, 5단어+ `QUOTE` 수, `AUDIT_COUNTS` 존재 여부를 검사해 무음 강등·누락을 자동 탐지.
 3. **Pass 2 (`ultra_pass2`, Discard-All 클린 컨텍스트, 14~18회, <=4분)**:
    - Pass 1의 탐색 노이즈에서 분리된 새 호출에 **원래 질문 + 기계 검수 결과(`DEAD_404_URLS`) + Pass 1 원문**만 전달.
