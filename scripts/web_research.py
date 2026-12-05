@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Single-Account, Stdlib-only, Human-Approved Research Bridge for Antigravity (agy).
+"""Single-Account, Stdlib-only, Coding-Specialized 1-Pass/2-Pass Research Bridge for Antigravity & Claude Code.
 
-Triggers Gemini Web Gmail Monitor at low frequency and fetches reports via
-a private GitHub repository or local Google Drive mirror.
+Triggers Gemini Web Gmail Monitor at low frequency, runs zero-token HTTP 404 &
+Canary mechanical audits, and optionally orchestrates a Discard-All Pass 2
+verification pass (--depth ultra) via Gmail Drafts IMAP.
 """
 
 import argparse
@@ -17,12 +18,15 @@ import smtplib
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from email.header import decode_header
 from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import Request, urlopen
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -33,8 +37,10 @@ ENV_PATH = BASE_DIR / ".env"
 USAGE_PATH = BASE_DIR / "usage.json"
 SEND_LOCK_PATH = BASE_DIR / ".send.lock"
 MAX_BODY_CHARS = 8000
+MAX_PASS2_BODY_CHARS = 28000
 DEFAULT_MAX_WAIT_SECONDS = 1200
 RECENT_HISTORY_LIMIT = 5
+MAX_URLS_TO_VERIFY = 20
 PLACEHOLDER_PASSWORDS = {
     "",
     "xxxx xxxx xxxx xxxx",
@@ -464,6 +470,241 @@ def cmd_status(_args, cfg: dict[str, str]) -> None:
         print(f"DRIVE_LOCAL_DIR: {drive_dir} ({'EXISTS' if drive_dir.exists() else 'MISSING'})")
 
 
+def _verify_urls_http(markdown_text: str, max_urls: int = MAX_URLS_TO_VERIFY) -> dict:
+    """Zero-token mechanical HTTP 404 link check via stdlib urllib + thread pool."""
+    raw_urls = re.findall(r"https?://[^\s)>\]\"',;`]+", markdown_text or "", flags=re.I)
+    unique: list[str] = []
+    seen: set[str] = set()
+    for u in raw_urls:
+        clean = u.rstrip(".,;:")
+        parsed = urlparse(clean)
+        if not parsed.netloc or "." not in parsed.netloc or "..." in clean:
+            continue
+        if clean not in seen and not re.match(r"^https?://(?:localhost|127\.0\.0\.1)\b", clean, re.I):
+            seen.add(clean)
+            unique.append(clean)
+
+    targets = unique[:max_urls]
+    ok = 0
+    restricted = 0
+    dead: list[tuple[str, str]] = []
+
+    def _probe(url: str) -> tuple[str, str]:
+        req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; AgyResearchLinkCheck/2.0)"})
+        try:
+            with urlopen(req, timeout=8) as resp:
+                code = getattr(resp, "status", 200) or 200
+                return ("ok" if 200 <= code < 400 else "restricted", str(code))
+        except HTTPError as e:
+            if e.code in (401, 403, 405, 429):
+                return ("restricted", str(e.code))
+            if e.code in (404, 410) or e.code >= 500:
+                return ("dead", str(e.code))
+            return ("restricted", str(e.code))
+        except URLError as e:
+            reason_s = str(e.reason)
+            if "CERTIFICATE_VERIFY_FAILED" in reason_s or "SSL" in reason_s.upper():
+                return ("restricted", "SSL_VERIFY")
+            return ("dead", f"ERR:{reason_s[:40]}")
+        except Exception as e:
+            return ("dead", f"ERR:{str(e)[:40]}")
+
+    if targets:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {pool.submit(_probe, u): u for u in targets}
+            for fut in as_completed(futs):
+                u = futs[fut]
+                status, code = fut.result()
+                if status == "ok":
+                    ok += 1
+                elif status == "restricted":
+                    restricted += 1
+                else:
+                    dead.append((u, code))
+
+    return {
+        "checked": len(targets),
+        "total_unique": len(unique),
+        "ok": ok,
+        "restricted": restricted,
+        "dead": dead,
+    }
+
+
+def _check_canary(markdown_text: str, depth: str = "deep") -> tuple[bool, str]:
+    """Zero-token Flash-Lite silent downgrade canary check on fetched report."""
+    if depth == "standard":
+        return True, "SKIP_STANDARD"
+    text = (markdown_text or "").strip()
+    issues: list[str] = []
+    if len(text) < 2200:
+        issues.append(f"short({len(text)}<2200)")
+    quotes = [
+        m.group(1).strip()
+        for m in re.finditer(r'QUOTE\s*:\s*"([^"]+)"', text, flags=re.I)
+        if len(m.group(1).strip().split()) >= 5
+    ]
+    urls = {u.rstrip(".,;:") for u in re.findall(r"https?://[^\s)>\]\"',;`]+", text, flags=re.I)}
+    if len(urls) < 4:
+        issues.append(f"urls_low({len(urls)}<4)")
+    if not re.search(r"AUDIT_COUNTS[`*]*\s*:", text, flags=re.I):
+        issues.append("missing_AUDIT_COUNTS")
+    if issues:
+        return False, "WARN(" + ", ".join(issues) + ")"
+    return True, f"PASS(chars={len(text)}, urls={len(urls)}, quotes={len(set(quotes))})"
+
+
+def _send_smtp_message(cfg: dict[str, str], subject: str, full_body: str) -> None:
+    msg = EmailMessage()
+    msg["From"] = cfg["GMAIL_USER"]
+    msg["To"] = cfg["GMAIL_TRIGGER_TO"]
+    msg["Subject"] = subject
+    msg.set_content(full_body, subtype="plain", charset="utf-8")
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+            smtp.login(cfg["GMAIL_USER"], cfg["GMAIL_APP_PASSWORD"].replace(" ", ""))
+            smtp.send_message(msg)
+    except Exception as exc:
+        sys.exit(f"[ERROR] SMTP 발송 실패: {exc}")
+
+
+def _build_mode_anchor(mode: str, depth: str, as_of_date: str) -> tuple[int, str]:
+    if depth == "standard":
+        return (
+            8,
+            f"[실행 앵커 — {mode} / standard (코딩·컴퓨터 특화 · 기준일: {as_of_date})]\n"
+            f"1. 빠른 교차검증 모드: 유효 검색·원문 열람 8~12회(1라운드 허용, 4분 Soft-Deadline), 핵심 설정 키·CLI 플래그·버전은 1차 원문 확인.\n"
+            f"2. Verbatim Quote(5단어+ 원문 인용 `QUOTE:\"...\"`) + 5단계 출처 분류 엄수 및 말미 '## 검증 메타데이터' 3줄 필수 기록.\n",
+        )
+    if mode == "reason":
+        return (
+            14,
+            f"[실행 앵커 — reason / {depth} (코딩·컴퓨터 아키텍처·디버깅 특화 · 기준일: {as_of_date})]\n"
+            f"1. [Soft-Deadline Circuit Breaker] 시작 4분 또는 유효 조회 24회 도달 시 즉시 탐색을 마치고 Draft를 저장하라(6분 타임아웃·Context Rot 방어).\n"
+            f"2. Phase 0 모호성 고정(핵심 전제/환경 제약 2~3줄) → Phase 1 정밀 근거 확보(최소 7회: 공식 문서/스펙 + GitHub 이슈/장애 원문) → Phase 2 상호 배타적 대안 3개 전개·트레이드오프 추론 → Phase 3 Absence-First Red-Team 반례 공격 3건 + Round 2 표적 반증(최소 7회, 총 14~22회) 완료 전 초안 작성 금지.\n"
+            f"3. [Verbatim Quote & Zero-Shared-SPOF] 핵심 설정 키·플래그·버전·에러코드마다 URL + 원문 5단어+ `QUOTE:\"...\"` 필수. 주력안과 공유 장애점(SPOF)이 0인 플랜 B + 로컬에서 5분 내 실행할 `Cheapest Kill-Test` 명령어 필수 수록.\n"
+            f"4. 차단 URL 미산입·1:1 대체, 5단계 출처 분류 엄수, 말미 '## 검증 메타데이터' 3줄(AUDIT_COUNTS / AUDIT_R2_VERIFIED / AUDIT_UNVERIFIED_DROPPED) 필수 기록.\n",
+        )
+    return (
+        18,
+        f"[실행 앵커 — research / {depth} (코딩·컴퓨터 스펙·실전장애 특화 · 기준일: {as_of_date})]\n"
+        f"1. [Soft-Deadline Circuit Breaker] 시작 4분 또는 유효 조회 24회 도달 시 즉시 탐색을 마치고 Draft를 저장하라(6분 타임아웃·Context Rot 방어).\n"
+        f"2. Phase 1 다축 병렬 탐색(공식 문서/릴리스노트/소스 뼈 + GitHub Issues/PR/Reddit/HN 살 + 회귀/breaking/vs 반례, 최소 검색 5회 + 원문 열람 8페이지) → Phase 2 강제 Round 2 표적 검증(최소 추가 검색 2회 + 원문 열람 4페이지: 스니펫 설정 키/플래그/버전 1차 원문 대조·공식vs실전 충돌 해소·경계 반례 검증) → 유효 합계 18~24회 완료 전 초안 작성 금지.\n"
+        f"3. [Verbatim Quote & Zero-Shared-SPOF] 모든 핵심 설정 키·CLI 플래그·에러코드·수치에 URL + 원문 5단어+ `QUOTE:\"...\"` 필수. 주력안 실패 시 공유 의존성 0인 플랜 B + 로컬 5분 검증용 `Cheapest Kill-Test` 명령어 필수 수록.\n"
+        f"4. 차단 URL 미산입·1:1 대체, 5단계 출처 분류 엄수([공식스펙]/[벤더주장]/[실전/합의]/[실전/개별사례]/[추론]), 말미 '## 검증 메타데이터' 3줄 필수 기록.\n",
+    )
+
+
+def _build_pass2_body(
+    req_id_p2: str,
+    as_of_date: str,
+    backend: str,
+    mode: str,
+    orig_question: str,
+    pass1_text: str,
+    url_audit: dict,
+    canary_msg: str,
+) -> str:
+    dead_lines = (
+        "\n".join(f"- [{code}] {u}" for u, code in url_audit.get("dead", []))
+        if url_audit.get("dead")
+        else "- 없음"
+    )
+    truncated_p1 = pass1_text[:18000]
+    if len(pass1_text) > 18000:
+        truncated_p1 += "\n... [Pass 1 일부 생략]"
+    return (
+        f"REQUEST_ID: {req_id_p2}\n"
+        f"AS_OF_DATE: {as_of_date}\n"
+        f"DELIVERY_MODE: {backend}\n"
+        f"RESEARCH_MODE: {mode}\n"
+        f"RESEARCH_DEPTH: ultra_pass2\n"
+        f"MIN_LOOKUPS: 14\n"
+        f"REPORT_FILENAME: {req_id_p2}.md\n"
+        f"---\n\n"
+        f"[PASS 2: DISCARD-ALL 클린 컨텍스트 적대 반증 + 404 대체 + 3티어 Triage QA + 완결 최종본 합성]\n"
+        f"1. [Soft-Deadline] 시작 4분 또는 유효 조회 20회 도달 시 즉시 탐색을 마치고 최종본을 Draft에 저장하라.\n"
+        f"2. 너는 Pass 1의 탐색 노이즈에서 분리된 독립 검증·진화 담당이다. 아래 Pass 1 보고서를 그대로 믿지 말고 14~18회 신규 1차 원문 조회로:\n"
+        f"   (a) 기계 검사에서 적발된 죽은 404 URL을 살아있는 1차 공식/GitHub URL로 1:1 대체하라.\n"
+        f"   (b) Pass 1 코드/스니펫의 모든 CLI 플래그·설정 키·환경변수·버전·API 헤더·OS(특히 Windows 11) 호환성을 1차 원문으로 적대 반증하고, 틀린 부분은 직접 패치하라.\n"
+        f"   (c) 주력안의 치명적 2차 함정 2건 이상을 추가로 파헤치고, 주력안과 공유 장애점(SPOF)이 0인 플랜 B + 5분 로컬 `Cheapest Kill-Test` 명령어를 완성하라.\n"
+        f"3. [임의 삭제 금지 — 3티어 Triage QA 섹션 필수] Pass 1의 유효한 통찰을 문자 일치 편향으로 지우지 말고, 패치된 완결 보고서 본문 말미에 반드시 `## 3티어 독립 검증 리포트 (Pass 2 Triage QA)` 섹션을 추가해 `[CONTRADICTED_WITH_QUOTE]`(원문 5단어+ 인용+수정패치), `[FLAGGED_UNVERIFIED]`(미확인 배지 보존), `[SUPPORTED]`(통과 요약)을 기재하라.\n"
+        f"4. 첫 줄은 반드시 `REQUEST_ID: {req_id_p2}`로 시작하고, 임시보관함 제목은 `[AGY-REPORT] {req_id_p2}`로 저장하라.\n\n"
+        f"### 원래 질문\n{orig_question[:2500]}\n\n"
+        f"### Pass 1 로컬 기계 검수 결과 (AI 토큰 0%)\n"
+        f"- CANARY: {canary_msg}\n"
+        f"- URL_HEALTH: checked={url_audit.get('checked', 0)}, ok={url_audit.get('ok', 0)}, restricted={url_audit.get('restricted', 0)}, dead404={len(url_audit.get('dead', []))}\n"
+        f"- DEAD_404_URLS (반드시 대체 또는 제거):\n{dead_lines}\n\n"
+        f"### Pass 1 보고서 원문\n{truncated_p1}\n"
+    )
+
+
+def _poll_until_fetched(
+    req_id: str,
+    cfg: dict[str, str],
+    report_path: Path,
+    max_wait_sec: int,
+    refresh: bool = False,
+) -> tuple[bool, dict[str, str], str]:
+    deadline = time.time() + max(0, max_wait_sec)
+    last_sync_err = ""
+    fetch_meta: dict[str, str] = {}
+    need_sync = refresh or not (report_path.exists() and report_path.stat().st_size > 0)
+
+    while True:
+        if need_sync:
+            ok, err = sync_backend(cfg, req_id=req_id, report_path=report_path, meta=fetch_meta)
+            if not ok:
+                last_sync_err = err
+        if report_path.exists() and report_path.stat().st_size > 0:
+            return True, fetch_meta, last_sync_err
+        if time.time() >= deadline:
+            return False, fetch_meta, last_sync_err
+        need_sync = True
+        time.sleep(20)
+
+
+def _print_fetched_report(
+    report_path: Path,
+    full_text: str,
+    fetch_meta: dict[str, str],
+    show_full: bool,
+    depth: str = "deep",
+    url_audit: dict | None = None,
+) -> None:
+    if url_audit is None:
+        url_audit = _verify_urls_http(full_text)
+    canary_ok, canary_msg = _check_canary(full_text, depth=depth)
+
+    print("STATUS: READY")
+    print(f"PATH: {report_path}")
+    if fetch_meta.get("timing"):
+        print(f"TIMING: {fetch_meta['timing']}")
+    print(f"CANARY: {canary_msg}")
+    print(
+        f"URL_HEALTH: checked={url_audit['checked']}, ok={url_audit['ok']}, "
+        f"restricted={url_audit['restricted']}, dead404={len(url_audit['dead'])}"
+    )
+    if url_audit["dead"]:
+        print("DEAD_404_URLS: " + " | ".join(f"[{c}] {u}" for u, c in url_audit["dead"][:6]))
+
+    if show_full:
+        print("OUTPUT_MODE: full")
+        print("----- REPORT START -----")
+        print(full_text)
+        print("----- REPORT END -----")
+    else:
+        summary_text, omitted = _extract_summary(full_text)
+        print(f"OUTPUT_MODE: summary (full={len(full_text)} chars, summary={len(summary_text)} chars)")
+        if omitted:
+            print("OMITTED_SECTIONS: " + " | ".join(omitted))
+        print("----- SUMMARY START -----")
+        print(summary_text)
+        print("----- SUMMARY END -----")
+        if omitted:
+            print(f"NOTE: 표·코드 스니펫 등 상세 내용이 필요할 때만 {report_path}의 해당 줄 범위를 읽거나 `--full`을 사용하세요.")
+
+
 def cmd_send(args, cfg: dict[str, str]) -> None:
     if not args.approved:
         sys.exit(
@@ -497,30 +738,8 @@ def cmd_send(args, cfg: dict[str, str]) -> None:
         backend = cfg.get("RESULT_BACKEND", "gmail_draft").lower()
         depth = args.depth
         mode = args.mode
-        if depth == "standard":
-            min_lookups = 6
-            mode_anchor = (
-                f"[실행 앵커 — {mode} / standard (기준일: {as_of_date})]\n"
-                f"1. 빠른 교차검증 모드: 유효 검색·원문 열람 6~10회(1라운드 허용), 스니펫 설정 키와 핵심 수치는 1차 원문 확인.\n"
-                f"2. 5단계 출처 분류 엄수([공식스펙]/[벤더주장]/[실전/합의]/[실전/개별사례]/[추론]) 및 말미 '## 검증 메타데이터' 3줄 필수 기록.\n"
-            )
-        elif mode == "reason":
-            min_lookups = 8
-            mode_anchor = (
-                f"[실행 앵커 — reason / deep (기준일: {as_of_date})]\n"
-                f"1. Phase 1 정밀 근거 확보(최소 5회: 검색 2~3회 + 원문 열람 3~4페이지) → Phase 2 상호 배타적 대안 최소 3개 전개·트레이드오프 심층 추론 → Phase 3 강제 Red-Team 반례 공격 3건 + Round 2 표적 반증 검색/열람(최소 3~5회, 총 8~16회) 완료 전 초안 작성 금지.\n"
-                f"2. 차단 URL은 횟수 미산입·즉시 대체 열람. 5단계 출처 분류 엄수([공식스펙]/[벤더주장]/[실전/합의]/[실전/개별사례]/[추론]).\n"
-                f"3. Round 2에서 추론 가정이 반증되면 채택안을 수정하고, 말미 '## 검증 메타데이터' 3줄(AUDIT_COUNTS / AUDIT_R2_VERIFIED / AUDIT_UNVERIFIED_DROPPED) 필수 기록.\n"
-            )
-        else:
-            min_lookups = 12
-            mode_anchor = (
-                f"[실행 앵커 — research / deep (기준일: {as_of_date})]\n"
-                f"1. Phase 1 다축 병렬 탐색(최소 검색 4회 + 원문 열람 5페이지, 차단 URL 미산입·1:1 대체) → Phase 2 강제 Round 2 표적 검증(최소 추가 검색 2회 + 원문 열람 3페이지: 스니펫 설정 키 원문 대조·충돌 해소·반례 탐색·벤더주장 교차검증) → 유효 합계 최소 12회 이상(권장 14~18회, 상한 22회) 완료 전 초안 작성 금지.\n"
-                f"2. 5단계 출처 분류 엄수: [공식스펙] / [벤더주장] / [실전/합의] / [실전/개별사례] / [추론] (제조사 홍보 블로그·보도자료는 [공식스펙] 금지, [벤더주장] 표기).\n"
-                f"3. 섹션 간 중복 서술 금지, 근본 메커니즘·조건부 의사결정 분기·Red-Team 실패 시나리오 중심으로 고밀도 작성.\n"
-                f"4. 보고서 말미 '## 검증 메타데이터' 3줄(AUDIT_COUNTS / AUDIT_R2_VERIFIED / AUDIT_UNVERIFIED_DROPPED) 필수 기록.\n"
-            )
+        min_lookups, mode_anchor = _build_mode_anchor(mode, depth, as_of_date)
+
         full_body = (
             f"REQUEST_ID: {req_id}\n"
             f"AS_OF_DATE: {as_of_date}\n"
@@ -535,19 +754,7 @@ def cmd_send(args, cfg: dict[str, str]) -> None:
             f"{mode_anchor}"
         )
 
-        msg = EmailMessage()
-        msg["From"] = cfg["GMAIL_USER"]
-        msg["To"] = cfg["GMAIL_TRIGGER_TO"]
-        msg["Subject"] = subject
-        msg.set_content(full_body, subtype="plain", charset="utf-8")
-
-        try:
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
-                smtp.login(cfg["GMAIL_USER"], cfg["GMAIL_APP_PASSWORD"].replace(" ", ""))
-                smtp.send_message(msg)
-        except Exception as exc:
-            sys.exit(f"[ERROR] SMTP 발송 실패: {exc}")
-
+        _send_smtp_message(cfg, subject, full_body)
         check_and_record_rate_limit(
             cfg,
             dry_run=False,
@@ -559,14 +766,76 @@ def cmd_send(args, cfg: dict[str, str]) -> None:
     print(f"MODE: {mode}")
     print(f"DEPTH: {depth}")
     print(f"BACKEND: {backend}")
+
+    # One-stop 2-Pass orchestration when `--depth ultra` + `--wait > 0`
+    wait_sec = max(getattr(args, "wait", 0), 0)
+    if depth == "ultra" and wait_sec > 0:
+        p1_wait = min(wait_sec, 660)
+        p1_path = resolve_report_path(req_id, cfg)
+        ok1, meta1, err1 = _poll_until_fetched(req_id, cfg, p1_path, p1_wait, refresh=True)
+        if not ok1:
+            print("STATUS: PENDING_PASS1")
+            if err1:
+                print(f"SYNC_WARNING: {err1}")
+            print(f'RESUME_HINT: Pass 1 회수 후 수동 확인: python "{Path(__file__)}" fetch --id {req_id} --wait 420')
+            return
+
+        p1_text = p1_path.read_text(encoding="utf-8")
+        p1_backup = p1_path.with_name(f"{req_id}_pass1.md")
+        p1_backup.write_text(p1_text, encoding="utf-8")
+        p1_url_audit = _verify_urls_http(p1_text)
+        _, p1_canary_msg = _check_canary(p1_text, depth="ultra")
+        print(f"PASS1_READY: {p1_backup} ({len(p1_text)} chars | {p1_canary_msg} | dead404={len(p1_url_audit['dead'])})")
+
+        # Dispatch Pass 2 immediately (internal 2-Pass continuation — clean Discard-All context!)
+        req_id_p2 = f"{req_id}-P2"
+        subj_p2 = f"[AGY-RESEARCH] {req_id_p2} | [P2 검증·패치] {clean_title[:45]}"
+        body_p2 = _build_pass2_body(
+            req_id_p2, as_of_date, backend, mode, body, p1_text, p1_url_audit, p1_canary_msg
+        )
+        _send_smtp_message(cfg, subj_p2, body_p2)
+        # Update usage count +1 for Pass 2 without blocking on cooldown
+        usage = load_usage()
+        usage["count"] = int(usage.get("count", 0)) + 1
+        usage["last_ts"] = time.time()
+        usage["last_request_id"] = req_id_p2
+        save_usage(usage)
+        print(f"PASS2_SENT: {req_id_p2}")
+
+        p2_path = resolve_report_path(req_id_p2, cfg)
+        p2_wait = max(360, wait_sec - 120)
+        ok2, meta2, err2 = _poll_until_fetched(req_id_p2, cfg, p2_path, p2_wait, refresh=True)
+        if ok2:
+            p2_text = p2_path.read_text(encoding="utf-8")
+            _print_fetched_report(p2_path, p2_text, meta2, show_full=False, depth="ultra")
+        else:
+            print("STATUS: PASS2_PENDING_FALLBACK_TO_PASS1")
+            if err2:
+                print(f"SYNC_WARNING: {err2}")
+            print(f'PASS2_RESUME_HINT: python "{Path(__file__)}" fetch --id {req_id_p2} --wait 420')
+            _print_fetched_report(p1_backup, p1_text, meta1, show_full=False, depth="ultra", url_audit=p1_url_audit)
+        return
+
+    if wait_sec > 0:
+        rep_path = resolve_report_path(req_id, cfg)
+        ok, meta, err = _poll_until_fetched(req_id, cfg, rep_path, wait_sec, refresh=True)
+        if ok:
+            _print_fetched_report(rep_path, rep_path.read_text(encoding="utf-8"), meta, show_full=False, depth=depth)
+        else:
+            print("STATUS: PENDING")
+            if err:
+                print(f"SYNC_WARNING: {err}")
+            print(f'RESUME_HINT: python "{Path(__file__)}" fetch --id {req_id} --wait 420')
+        return
+
     print(
-        f'NEXT: 5~8분 후 `python "{Path(__file__)}" fetch --id {req_id} --wait 0` '
+        f'NEXT: 4~8분 후 `python "{Path(__file__)}" fetch --id {req_id} --wait 0` '
         f'(또는 대기 시 `--wait 720`)으로 결과를 회수하세요.'
     )
 
 
 SUMMARY_HEADING_RE = re.compile(
-    r"(결론|요약|추천|미확인|충돌|한계|출처|참고|검증\s*메타데이터|audit|summary|conclusion|unresolved|source|url)",
+    r"(결론|요약|추천|플랜\s*B|차선책|Kill-Test|3티어|Triage|미확인|충돌|한계|출처|참고|검증\s*메타데이터|audit|summary|conclusion|unresolved|source|url)",
     re.I,
 )
 
@@ -634,53 +903,22 @@ def cmd_fetch(args, cfg: dict[str, str]) -> None:
             file=sys.stderr,
         )
     max_wait = min(requested_wait, max_wait_cap)
-    deadline = time.time() + max_wait
-    last_sync_err = ""
-    fetch_meta: dict[str, str] = {}
-    need_sync = args.refresh or not (report_path.exists() and report_path.stat().st_size > 0)
-
-    while True:
-        if need_sync:
-            ok, err = sync_backend(cfg, req_id=args.id, report_path=report_path, meta=fetch_meta)
-            if not ok:
-                last_sync_err = err
-        if report_path.exists() and report_path.stat().st_size > 0:
-            full_text = report_path.read_text(encoding="utf-8")
-            print("STATUS: READY")
-            print(f"PATH: {report_path}")
-            if fetch_meta.get("timing"):
-                print(f"TIMING: {fetch_meta['timing']}")
-            if args.full:
-                print("OUTPUT_MODE: full")
-                print("----- REPORT START -----")
-                print(full_text)
-                print("----- REPORT END -----")
-            else:
-                summary_text, omitted = _extract_summary(full_text)
-                print(f"OUTPUT_MODE: summary (full={len(full_text)} chars, summary={len(summary_text)} chars)")
-                if omitted:
-                    print("OMITTED_SECTIONS: " + " | ".join(omitted))
-                print("----- SUMMARY START -----")
-                print(summary_text)
-                print("----- SUMMARY END -----")
-                if omitted:
-                    print(f"NOTE: 표·코드 스니펫 등 상세 내용이 필요할 때만 {report_path}의 해당 줄 범위를 읽거나 `--full`을 사용하세요.")
-            return
-        if time.time() >= deadline:
-            print("STATUS: PENDING")
-            print(f"EXPECTED_PATH: {report_path}")
-            if last_sync_err:
-                print(f"SYNC_WARNING: {last_sync_err}")
-            print(
-                f"아직 보고서가 도착하지 않았습니다({max_wait}초 대기 완료). "
-                "심층 조사가 진행 중이거나 일시적 트리거 지연(최대 ~10분), 또는 Google AI Pro 5시간 태스크 한도 도달 가능성이 있습니다."
-            )
-            print(
-                f'RESUME_HINT: 추가 대기하려면 `python "{Path(__file__)}" fetch --id {args.id} --wait 420`을 실행하세요.'
-            )
-            return
-        need_sync = True
-        time.sleep(20)
+    ok, fetch_meta, last_sync_err = _poll_until_fetched(args.id, cfg, report_path, max_wait, refresh=args.refresh)
+    if ok:
+        full_text = report_path.read_text(encoding="utf-8")
+        _print_fetched_report(report_path, full_text, fetch_meta, show_full=args.full)
+        return
+    print("STATUS: PENDING")
+    print(f"EXPECTED_PATH: {report_path}")
+    if last_sync_err:
+        print(f"SYNC_WARNING: {last_sync_err}")
+    print(
+        f"아직 보고서가 도착하지 않았습니다({max_wait}초 대기 완료). "
+        "심층 조사가 진행 중이거나 일시적 트리거 지연(최대 ~10분), 또는 Google AI Pro 5시간 태스크 한도 도달 가능성이 있습니다."
+    )
+    print(
+        f'RESUME_HINT: 추가 대기하려면 `python "{Path(__file__)}" fetch --id {args.id} --wait 420`을 실행하세요.'
+    )
 
 
 def main() -> None:
@@ -701,9 +939,15 @@ def main() -> None:
     )
     p_send.add_argument(
         "--depth",
-        choices=["standard", "deep"],
+        choices=["standard", "deep", "ultra"],
         default="deep",
-        help="조사 강도: deep(기본, 딥리서치급 멀티트랙·1차출처 검증) 또는 standard(빠른 교차검증)",
+        help="조사 강도: ultra(2-Pass 클린 반증·3티어 QA·404 대체, 5h 2회 조건 풀파워), deep(기본, 고밀도 1-Pass 18~24회), standard(빠른 교차검증)",
+    )
+    p_send.add_argument(
+        "--wait",
+        type=int,
+        default=0,
+        help="발송 후 자동 대기·회수 초(--depth ultra에서 지정 시 Pass 1->404검수->Pass 2까지 원스톱 자동 실행)",
     )
     p_send.add_argument("--approved", action="store_true", help="사용자의 명시적 발송 승인 확인")
 

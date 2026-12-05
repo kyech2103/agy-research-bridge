@@ -1,38 +1,40 @@
-# AGY Research Bridge for Gemini (`deep-research-web`)
+# AGY Research Bridge for Gemini v2 (`deep-research-web`)
 
-> **Stdlib-only, 3-Phase Forced-Depth Web Research & Architectural Reasoning Bridge for Antigravity (AGY) and Claude Code**
+> [!CAUTION]
+> **사용 전 위험성 및 책임 안내 (본인 판단하에 사용하세요)**
+> - 이 프로젝트는 Google과 무관한 **비공식 개인 프로젝트**입니다. Gmail 앱 비밀번호(메일 전체 권한)와 Gemini 웹 Gmail 모니터 기능을 조합하므로, Google의 약관·정책 해석 변경 또는 자동화 탐지에 따라 **계정 일시 제한·기능 비활성화·예고 없는 동작 중단 위험**이 존재합니다.
+> - **개인·비상업·저빈도 용도**로만 사용하고, 계정 공유·타인 대행·재판매·한도 우회 용도로 쓰지 마세요. 민감 정보·API 키·사내 기밀은 질문에 절대 넣지 마세요. **사용 여부와 그에 따른 모든 결과는 사용자 본인의 판단과 책임입니다.** (상세: [이용 조건 및 약관 안내](#이용-조건-및-약관-안내-2026-12-05-기준))
+
+> **Stdlib-only, Coding-Specialized 1-Pass / 2-Pass (`--depth ultra`) Web Research & Architectural Reasoning Bridge for Antigravity (AGY) and Claude Code**
 >
-> 코딩 에이전트(Antigravity · Claude Code)의 토큰과 컨텍스트를 절약하기 위해, **최신 공식 스펙(뼈) + 실제 개발자 장애·GitHub 이슈(살) + 강제 Round 2 반례 검증**을 **본인 계정의 Gemini Spark Gmail 모니터(+ 임시보관함 IMAP)**에 위임하고 **80%+ 압축 요약**만 자동 회수하는 브리지입니다.
->
-> **쿠키 추출·웹 역공학·API 키 없이**, Gmail 임시보관함을 메시지 큐로 삼아 **Gemini 공식 기능만으로** 딥리서치를 위임합니다.
+> 코딩·컴퓨터·개발·OS/툴 작업에 **선택과 집중**하여, 최신 공식 스펙(뼈) + GitHub/커뮤니티 실전 장애(살) + **Verbatim-Quote(5단어+) 원장** + **Zero-Shared-SPOF 플랜 B / 5분 Cheapest Kill-Test** + **원스톱 2-Pass 클린 반증(`--depth ultra`)** + **로컬 HTTP 404·카나리 기계 검수**를 본인 계정의 Gemini Gmail 모니터(+ 임시보관함 IMAP)에 위임하고 **80%+ 압축 요약**만 자동 회수하는 브리지입니다.
 
 ---
 
-## 왜 만들었나요?
+## v2에서 무엇이 달라졌나요?
 
-코딩 에이전트(Claude Code, Antigravity)에게 직접 웹 검색 15~20회와 원문 열람을 시키면 **60k~150k+ 토큰**이 순식간에 소모되고 메인 컨텍스트가 오염됩니다.
-이 브리지는 Gemini 앱의 공식 기능인 **Gemini Spark Gmail 모니터**와 Gmail 표준 프로토콜(**SMTP/IMAP**)을 조합해 다음을 구현합니다. Gemini API를 대체하는 도구가 아니며, 본인 Gemini 구독의 사용 한도와 Google 약관이 그대로 적용됩니다:
+v1이 범용 1-Pass 심층 조사 브리지였다면, **v2는 코딩·컴퓨터·시스템 엔지니어링에 전면 특화**하고 2025~2026 멀티에이전트·딥리서치 실증 연구(Context Rot, Verbatim-Quote, Discard-All 리셋, 3-Tier Triage QA)를 반영했습니다.
 
-- **외부 의존성 0개**: Python 표준 라이브러리(`smtplib`, `imaplib`, `email`)만 사용하며, 별도 API 키나 외부 패키지가 필요 없습니다.
-- **에이전트 대기 토큰 0**: 백그라운드 Python 프로세스가 20초 간격으로 IMAP 임시보관함만 확인하므로 대기 중 LLM 호출이 전혀 없습니다.
-- **컨텍스트 ~80% 절감**: 20k~32k자 전문 보고서를 로컬에 저장하고, 에이전트에게는 **`TIMING` + `3줄 핵심 결론` + `출처 충돌·벤더 주장 분리` + `1차 출처 URL` + `검증 메타데이터(AUDIT_*)` + 생략 섹션 줄 범위**만 전달합니다.
-- **자동 모드 분기 (`research` vs `reason`)**:
-  - **`research` (3-Phase 강제 심층 조사)**: 다축 병렬 수집(공식·실전·반대관점) → 결손 감사 → 강제 Round 2 표적 검증(유효 조회 12~22회, 차단 URL 1:1 대체).
-  - **`reason` (4-Phase 강제 설계·추론)**: 정밀 근거 확보 → 상호 배타적 대안 3개 비교 → 강제 Red-Team 반례 공격 3건 + Round 2 원문 반증으로 채택안 수정.
-- **5단계 엄격 출처 분리**: `[공식스펙]` · `[벤더주장]` · `[실전/합의]` · `[실전/개별사례]` · `[추론]`을 분리해 제조사 홍보 블로그가 공식 스펙으로 둔갑하는 것을 차단합니다.
-- **Gmail 자동링크 `http://` 오염 정밀 복원**: Gmail 초안 직렬화 시 도메인·와일드카드(`*.example.com`)·CIDR(`127.0.0.0/8`) 앞에 임의 부착되는 `http://`를 원상 복구하면서 `http://localhost:3000` 같은 정상 포트 URL은 보존합니다.
+- **원스톱 2-Pass 클린 반증 (`--depth ultra`, 5시간 한도 내 2회 풀파워 타깃)**:
+  - **Pass 1** (20~24회 뼈+살 탐색 + `Soft-Deadline Circuit Breaker` 4분/24회) → **로컬 Python AI 토큰 0% 기계 검수** (`urllib` 6스레드 HTTP 404 전수 체크 + Flash-Lite 무음 강등 카나리 체크) → **Pass 2** (`Discard-All` 클린 컨텍스트 14~18회: 404 URL 1:1 대체 + 코드/CLI 플래그/설정 키/OS 호환성 적대 반증 + **임의 삭제 금지 3티어 Triage QA** + 완결 최종본).
+  - Pass 2 지연/실패 시에도 Pass 1 원본(`*_pass1.md`)으로 무손실 자동 폴백됩니다.
+- **고밀도 1-Pass (`--depth deep`) 강화**:
+  - 유효 조회 **18~24회**(4분 Soft-Deadline) + `QUOTE:"..."` 5단어+ 원문 인용 강제 + 주력안과 공유 장애점(SPOF)이 0인 **플랜 B** + 로컬 5분 검증용 **`Cheapest Kill-Test`** 명령어 필수 수록.
+- **제로-토큰 로컬 기계 검수 내장**:
+  - `fetch` 및 `send --wait` 완료 시 자동으로 **`CANARY`**(분량·URL·원문 인용·`AUDIT_COUNTS` 기반 무음 강등 감지)와 **`URL_HEALTH`**(`checked`, `ok`, `restricted`, `dead404`)를 출력합니다.
+- **외부 의존성 0개 · 대기 토큰 0**: Python 표준 라이브러리(`smtplib`, `imaplib`, `urllib`, `concurrent.futures`)만 사용합니다.
 
-### 다른 방식과의 차이
+---
 
-코딩 에이전트의 작업을 Gemini에 넘기는 도구는 이미 많습니다. 대부분은 Gemini CLI·API를 호출하거나, Gemini 웹의 브라우저 쿠키·내부 프로토콜을 이용합니다. 이 프로젝트는 다른 경로를 택했습니다.
+## 다른 방식과의 차이
 
-| 항목 | 웹 쿠키·역공학 방식 | Gemini CLI·API 방식 | 이 프로젝트 |
+| 항목 | 웹 쿠키·역공학 방식 | Gemini CLI·API 방식 | 이 프로젝트 (`v2`) |
 | :--- | :--- | :--- | :--- |
-| 연결 방식 | 브라우저 쿠키, 비공식 내부 프로토콜, 헤드리스 브라우저 | 공식 CLI·API | Gemini Spark Gmail 모니터 + Gmail SMTP/IMAP (공식 기능) |
-| 깨지는 지점 | 쿠키 만료, Google 내부 변경 | 쿼터·요금 정책 | 앱 비밀번호, Spark 기능 변경 |
-| 약관 측면 | 비공식 접근이라 계정 제재 위험이 큼 | 해당 서비스 약관 적용 | 공식 기능만 쓰지만 Google 약관은 그대로 적용 ([안내](#이용-조건-및-약관-안내-2026-12-04-기준)) |
-| 의존성 | Node·Playwright 등 | CLI·SDK 설치 | Python 표준 라이브러리만 |
-| 응답 속도 | 수 초~수십 초 | 수 초~수십 초 | **비동기 3~6분** (딥리서치·설계 검토 전용) |
+| 연결 방식 | 브라우저 쿠키, 비공식 내부 프로토콜, 헤드리스 브라우저 | 공식 CLI·API | Gemini Gmail 모니터 + Gmail SMTP/IMAP (공식 기능) |
+| 깨지는 지점 | 쿠키 만료, Google 내부 변경 | 쿼터·요금 정책 | 앱 비밀번호, Gemini 예약 작업/모델 UI 변경 |
+| 약관 측면 | 비공식 접근이라 계정 제재 위험이 큼 | 해당 서비스 약관 적용 | 공식 기능만 쓰지만 Google 약관은 그대로 적용 ([안내](#이용-조건-및-약관-안내-2026-12-05-기준)) |
+| 의존성 | Node·Playwright 등 | CLI·SDK 설치 | **Python 표준 라이브러리만** |
+| 응답 속도 | 수 초~수십 초 | 수 초~수십 초 | **비동기 4~6분(`deep`) / 8~12분(`ultra` 2-Pass)** |
 
 ---
 
@@ -43,31 +45,33 @@
 > 🌐 **English Diagram:** [docs/architecture-diagram.jpg](docs/architecture-diagram.jpg)
 
 <details>
-<summary>텍스트/Mermaid 다이어그램으로 보기</summary>
+<summary>v2 원스톱 2-Pass (`--depth ultra`) 흐름 Mermaid 다이어그램</summary>
 
 ```mermaid
 flowchart LR
-    A["Antigravity / Claude Code<br/>(/deep-research-web)"] -->|"1. 모드 자동 분기<br/>(research / reason)"| B["web_research.py send<br/>(SMTP + 3분 쿨다운 + 파일락)"]
-    B -->|"2. 트리거 메일<br/>[AGY-RESEARCH] to:+research"| C["Gmail Inbox"]
-    C -->|"3. Gmail 모니터 자동 실행"| D["Gemini Spark Gmail Monitor<br/>(Phase 1 → 갭 감사 → Round 2 반증)"]
-    D -->|"4. 임시보관함 저장 전용<br/>[AGY-REPORT] (발송 금지)"| E["Gmail Drafts"]
-    E -->|"5. IMAP 폴링(토큰 0)<br/>MIME 정제 + TIMING 계측"| F["web_research.py fetch"]
-    F -->|"6. 전문 저장 + 80% 압축 요약<br/>(AUDIT_* + OMITTED_SECTIONS)"| A
+    A["Antigravity / Claude Code<br/>(/deep-research-web)"] -->|"1. --mode research|reason<br/>--depth ultra|deep|standard"| B["web_research.py send<br/>(SMTP + 3분 쿨다운 + 파일락)"]
+    B -->|"2. Pass 1 트리거 메일<br/>[AGY-RESEARCH]"| C["Gmail Inbox"]
+    C -->|"3. Gmail 모니터 자동 실행<br/>(4 Neon · 4분/24회 Soft-Deadline)"| D["Gemini Web Scheduled Action<br/>(Pass 1: 뼈+살 + Verbatim Quote)"]
+    D -->|"4. Draft 저장 전용<br/>[AGY-REPORT] (발송 금지)"| E["Gmail Drafts"]
+    E -->|"5. IMAP 폴링(토큰 0)<br/>MIME 정제 + HTTP 404/카나리 검수"| F["web_research.py<br/>(Pass 1 백업 + 404 목록 추출)"]
+    F -->|"6. (--depth ultra 시 자동)<br/>Discard-All Pass 2 발송"| C
+    F -->|"7. 최종 전문 저장 + 80% 압축 요약<br/>(CANARY + URL_HEALTH + 3티어 QA)"| A
 ```
 
 </details>
 
 ---
 
-## 실측 벤치마크 (Google AI Pro 5시간 한도 기준)
+## 모드·깊이별 운용 가이드 (Google AI Pro 5시간 한도 기준)
 
-실제 4회 연속 풀파워 블라인드 테스트 기준 실측치입니다:
+| 깊이 (`--depth`) | 호출 구성 | 유효 검색·열람 | 평균 소요 | 권장 용도 |
+| :--- | :--- | :---: | :---: | :--- |
+| **`ultra`** (v2 풀파워) | **원스톱 2-Pass** (Pass 1 + 로컬 404/카나리 검수 + Discard-All Pass 2 3티어 QA) | **34~42회** (20~24 + 14~18) | **8~12분** | 중요한 코딩 설계, 복합 버그, 장기 의존성 결정 (5시간 창 2회+ 타깃) |
+| **`deep`** (고밀도 1-Pass) | 1-Pass 2라운드 (뼈+살 + 반례 + 플랜 B + Kill-Test + 로컬 404/카나리 검수) | **18~24회** (4분 Soft-Deadline) | **4~6분** | 일상적 최신 스펙/실전 장애 조사 및 아키텍처 검토 |
+| **`standard`** (경량) | 1-Pass 1라운드 빠른 교차검증 | **8~12회** | **2~4분** | 가벼운 버전·옵션 확인 |
 
-| 모드 | 평균 소요 시간 (`TIMING`) | 유효 검색·열람 (`AUDIT_COUNTS`) | 전문 → 요약 압축률 | 5시간 한도 소비 (회당) | 5시간 창 연속 실행 |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **`research --depth deep`** | **5~6분** | **19~22회** (2라운드) | **81.4% 절감** (`25.7k → 4.8k`) | **~24%** | **최대 4회** (4회 합계 ~95%) |
-| **`reason --depth deep`** | **4~5분** | **13회** (대안 3 + Red-Team 3) | **80.5% 절감** (`23.5k → 4.6k`) | **~24%** | **최대 4회** |
-| **`--depth standard`** | **2~3분** | **6~10회** (1라운드) | **~78% 절감** | **~24%** | 빠른 교차검증용 |
+- **`--mode research`**: 최신 공식 스펙·API/SDK 릴리스 노트(뼈) + GitHub Issues/PR·OS 장애·워크어라운드(살) + 공식 vs 실전 갭 분석
+- **`--mode reason`**: 구조·아키텍처 설계, 2회 이상 재발하는 복합 버그 근본 원인 분석, 상호 배타적 대안 3개+ 비교 + Red-Team 반례 공격 3건
 
 ---
 
@@ -80,28 +84,28 @@ agy-research-bridge/
 ├── .gitignore
 ├── .env.example                                   # Gmail 앱 비밀번호 설정 템플릿
 ├── scripts/
-│   ├── web_research.py                            # Zero-dependency SMTP/IMAP 브리지 본체
+│   ├── web_research.py                            # Zero-dependency SMTP/IMAP + 2-Pass + 404/Canary 브리지
 │   ├── install.ps1                                # Windows 원클릭 설치 스크립트
 │   └── install.sh                                 # macOS / Linux 원클릭 설치 스크립트
 ├── prompts/
-│   └── gemini_scheduled_action_prompt.md          # Gemini Spark 작업에 붙여넣을 프롬프트
+│   └── gemini_scheduled_action_prompt.md          # Gemini 예약 작업에 붙여넣을 v2 코딩 특화 프롬프트
 ├── skills/
-│   ├── antigravity/deep-research-web/SKILL.md     # Antigravity(AGY)용 스킬
-│   └── claude-code/deep-research-web/SKILL.md     # Claude Code용 스킬
+│   ├── antigravity/deep-research-web/SKILL.md     # Antigravity(AGY)용 v2 스킬
+│   └── claude-code/deep-research-web/SKILL.md     # Claude Code용 v2 스킬
 ├── tests/
-│   └── test_web_research.py                       # 정제·요약·TIMING·감사메타 단위 테스트
+│   └── test_web_research.py                       # MIME 정제·요약·카나리·URL 필터·Pass 2 단위 테스트
 └── docs/
     ├── architecture-diagram-ko.jpg                # 전체 아키텍처 다이어그램 (한글)
     ├── architecture-diagram.jpg                   # 전체 아키텍처 다이어그램 (영문)
-    ├── SETUP_GUIDE.md                             # 처음부터 끝까지 단계별 설치 가이드
-    └── ARCHITECTURE.md                            # 설계 원리, MIME 버그 원인, 캘리브레이션 기록
+    ├── SETUP_GUIDE.md                             # 단계별 설치 가이드 (4 Neon 모델 바인딩 주의사항 포함)
+    └── ARCHITECTURE.md                            # v2 설계 원리 (Context Rot, Discard-All, 3-Tier QA, MIME 복원)
 ```
 
 ---
 
 ## 빠른 시작 (Quick Start)
 
-상세한 단계별 스크린샷 기준 안내는 [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)를 참고하세요.
+상세한 단계별 안내는 [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)를 참고하세요.
 
 ### 1) 로컬 설치 (Python 3.10+ 필요, 외부 패키지 불필요)
 
@@ -130,11 +134,14 @@ COOLDOWN_MINUTES=3
 MAX_WAIT_SECONDS=1200
 ```
 
-### 3) Gemini Spark 작업 + Gmail 모니터 등록
+### 3) Gemini 예약 작업 + Gmail 모니터 등록 (**`4 Neon` 모델 바인딩 주의**)
 
-1. [gemini.google.com/scheduled](https://gemini.google.com/scheduled)에서 새 작업을 만듭니다([공식 도움말](https://support.google.com/gemini/answer/17094710)). 화면 이름과 위치는 Google 업데이트에 따라 바뀔 수 있습니다.
-2. **일정(Gmail 모니터)**: `to:your-email+research@gmail.com` 이메일 수신 시 (조건: 제목에 `[AGY-RESEARCH]` 포함).
-3. **계획(프롬프트)**: [prompts/gemini_scheduled_action_prompt.md](prompts/gemini_scheduled_action_prompt.md) 전문을 그대로 붙여넣고 저장합니다.
+> [!IMPORTANT]
+> `/scheduled` 페이지에서 바로 새 작업을 만들면 모델 선택기가 없어 하위 모델로 고정될 수 있습니다. **`gemini.google.com/app`의 `태스크` 탭에서 원하는 상위 모델(예: `4 Neon`)을 선택한 상태로 예약 작업을 생성**한 뒤, `/scheduled`에서 프롬프트를 편집·확인하는 것을 권장합니다.
+
+1. [gemini.google.com/app](https://gemini.google.com/app)에서 상위 모델(`4 Neon`)을 선택한 상태로 Gmail 모니터 예약 작업을 생성합니다([공식 도움말](https://support.google.com/gemini/answer/17094710)).
+2. **트리거 조건**: `to:your-email+research@gmail.com` 이메일 수신 시 (제목에 `[AGY-RESEARCH]` 포함).
+3. **계획(프롬프트)**: [prompts/gemini_scheduled_action_prompt.md](prompts/gemini_scheduled_action_prompt.md) 전문을 붙여넣고 저장 후 새로고침해 반영을 확인합니다.
 
 ### 4) 연결 및 테스트 확인
 
@@ -143,7 +150,13 @@ python -I tests/test_web_research.py
 python ~/.agy_research/web_research.py status
 ```
 
-`GMAIL_IMAP: OK`가 표시되면 준비 완료입니다. 이제 Antigravity 또는 Claude Code에서 `/deep-research-web <질문>`으로 바로 호출할 수 있습니다.
+`GMAIL_IMAP: OK`가 표시되면 준비 완료입니다. 원스톱 2-Pass CLI 실행 예시:
+```bash
+python ~/.agy_research/web_research.py send \
+  --title "Node test runner vs Vitest" \
+  --body-file _handoff/question.md \
+  --mode research --depth ultra --wait 960 --approved
+```
 
 ---
 
@@ -151,25 +164,25 @@ python ~/.agy_research/web_research.py status
 
 - **절대 비밀정보 전송 금지**: `.env`, API 키, 비밀번호, 사내 비공개 도메인·개인정보는 질문에 넣지 말고 일반화합니다(`SKILL.md`에 강제 규칙 내장).
 - **발송 차단(Draft Only)**: 제미나이 예약 프롬프트는 외부 이메일 발송(`Send`)과 원격 셸 실행을 금지하고, 오직 본인 Gmail **임시보관함 초안 저장**만 수행하도록 제한되어 있습니다.
-- **남발 방지**: 로컬에서 일일 상한(`DAILY_LIMIT=20`), 3분 쿨다운(`COOLDOWN_MINUTES=3`), 동시 발송 파일 락(`.send.lock`)을 자동 강제하며, 쿨다운 중 재호출 시 직전 `LAST_REQUEST_ID`를 안내해 중복 발송을 막습니다.
-- **`.env` 보호**: `.gitignore`가 `.env`, `usage.json`, `reports/`, `_handoff/`를 차단합니다. 개인 보고서나 앱 비밀번호를 절대 커밋하지 마세요.
+- **남발 방지**: 로컬에서 일일 상한(`DAILY_LIMIT=20`), 3분 쿨다운(`COOLDOWN_MINUTES=3`), 동시 발송 파일 락(`.send.lock`)을 자동 강제합니다.
+- **`.env` 보호**: `.gitignore`가 `.env`, `usage.json`, `reports/`, `_handoff/`를 차단합니다.
 
 ---
 
-## 이용 조건 및 약관 안내 (2026-12-04 기준)
+## 이용 조건 및 약관 안내 (2026-12-05 기준)
 
 사용 전에 아래 조건을 직접 확인하세요. 약관과 기능은 바뀔 수 있으므로 최종 판단은 Google 원문을 기준으로 하세요.
 
-- **Gemini Spark 이용 조건** ([도움말](https://support.google.com/gemini/answer/17094710)): 만 18세 이상, **개인 Google 계정** 전용입니다(회사·학교 계정 불가). EEA·영국·스위스·나이지리아에서는 사용할 수 없습니다. Gmail 모니터는 **Google AI Pro 또는 Ultra** 구독이 필요하고, 연산량 기반 사용 한도가 적용됩니다. 지역·언어별 Pro 제공 범위는 출처마다 설명이 달라 확인되지 않았으니 본인 계정에서 직접 확인하세요.
-- **앱 비밀번호** ([도움말](https://support.google.com/accounts/answer/185833)): 2단계 인증이 켜진 계정에서만 쓸 수 있습니다. Google은 앱 비밀번호를 "권장하지 않는다"고 안내하며, 고급 보호 프로그램에 가입하면 사용할 수 없습니다. 앱 비밀번호는 계정 전체 메일 권한을 가지므로 유출 시 즉시 [폐기](https://myaccount.google.com/apppasswords)하세요.
-- **자동화 관련 조항** ([Google 서비스 약관](https://policies.google.com/terms)): 약관은 자동화 수단을 이용한 콘텐츠 접근과 보호 조치 우회를 금지합니다. 이 도구는 본인 메일함을 Gmail 공식 프로토콜로 읽고 Gemini 공식 트리거만 사용하도록 설계했지만, 이 해석은 Google이 확인해 준 것이 아닙니다. 낮은 빈도(기본 일 20회, 3분 쿨다운)를 유지하세요.
-- **개인·비상업 용도**: 소비자용 Google 서비스는 개인·비상업 목적을 전제로 합니다. 계정 공유, 다른 사람 대신 요청 처리, 재판매, 사용 한도 우회 용도로 쓰지 마세요.
-- **정책 변경 예정**: [생성형 AI 금지 사용 정책](https://policies.google.com/terms/generative-ai/use-policy)은 2027-01-05에 개정될 예정입니다. 개정 후 다시 확인하세요.
+- **Gemini 예약 작업(Gmail 모니터) 이용 조건** ([도움말](https://support.google.com/gemini/answer/17094710)): 만 18세 이상 **개인 Google 계정** 전용(회사·학교 계정 불가), 일부 지역(EEA·영국·스위스·나이지리아 등) 미지원. **Google AI Pro 또는 Ultra** 구독이 필요하며 연산량 기반 5시간/주간 사용 한도가 적용됩니다.
+- **앱 비밀번호** ([도움말](https://support.google.com/accounts/answer/185833)): 2단계 인증이 켜진 계정에서만 쓸 수 있으며, Google은 앱 비밀번호를 권장하지 않습니다. 메일 전체 권한을 가지므로 유출 시 즉시 [폐기](https://myaccount.google.com/apppasswords)하세요.
+- **자동화 관련 조항** ([Google 서비스 약관](https://policies.google.com/terms)): 약관은 자동화 수단을 이용한 무단 접근과 보호 조치 우회를 금지합니다. 공식 프로토콜과 공식 트리거만 사용하도록 설계했으나 Google이 공식 보증한 패턴이 아니므로, 낮은 빈도와 개인 용도를 엄수하세요.
+- **개인·비상업 용도**: 계정 공유, 타인 대행, 재판매, 사용 한도 우회 용도로 쓰지 마세요.
+- **정책 변경 예정**: [생성형 AI 금지 사용 정책](https://policies.google.com/terms/generative-ai/use-policy)은 2027-01-05 개정 예정이므로 변경 사항을 수시로 확인하세요.
 
 ## 면책 (Disclaimer)
 
 - 이 프로젝트는 Google과 무관한 비공식 개인 프로젝트이며, Google의 보증·후원을 받지 않습니다. Gemini, Gmail은 Google LLC의 상표입니다.
-- 이 소프트웨어 사용으로 생기는 계정 제한 등의 결과는 사용자 책임입니다(Apache 2.0 라이선스의 무보증 조항 참조).
+- 이 소프트웨어 사용으로 생기는 계정 제한·정지, 쿼터 소진, 데이터 오류 등 모든 결과는 전적으로 사용자 본인의 책임입니다(Apache 2.0 라이선스의 무보증 조항 참조).
 - Gemini 앱 활동은 Google 정책에 따라 검토될 수 있으므로 민감 정보를 질문에 넣지 마세요.
 
 ## 라이선스

@@ -1,6 +1,6 @@
-# 아키텍처 및 설계 원리 (Architecture & Calibration Notes)
+# 아키텍처 및 설계 원리 (Architecture & Calibration Notes — v2)
 
-이 문서는 `agy-research-bridge`가 단순 프롬프트 래퍼와 다른 핵심 설계 결정과 실측 데이터를 정리합니다.
+이 문서는 `agy-research-bridge` v2가 단순 프롬프트 래퍼와 다른 핵심 설계 결정과 실증 근거를 정리합니다.
 
 ![AGY Research Bridge Architecture (KR)](architecture-diagram-ko.jpg)
 
@@ -8,27 +8,33 @@
 
 ---
 
-## 1. 왜 "예산 캡(Ceiling-only)" 프롬프트는 얕은 결과를 만드는가?
+## 1. 왜 v2에서 코딩·컴퓨터 전문화 + 2-Pass(`--depth ultra`)로 진화했는가?
 
-초기 설계에서 *"예산 캡: 5시간 한도 내 최소 2회 보장 / 최대 24회 이내"* 같은 억제형 표현을 사용했을 때, 실제 제미나이 실행 로그를 분석해 보니 모델이 **6~8회 조회 후 1라운드 만에 조기 종료**하는 **조기 만족 편향(Premature Satisfaction Bias)**이 반복적으로 발생했습니다.
-
-### 해결: 3-Phase 강제 게이트 + `AUDIT_*` 영수증(Forcing Function)
-
-1. **상한만 두지 않고 하한(Hard Floor)과 분리 단계(Phase Gate)를 강제**:
-   - `research / deep`: Phase 1 다축 병렬 탐색(최소 검색 4 + 원문 열람 5페이지) → 중간 결손 감사 → Phase 2 강제 Round 2 표적 검증(최소 추가 검색 2 + 열람 3페이지, **유효 합계 12~22회**).
-   - `reason / deep`: Phase 1 정밀 근거 확보(최소 5회) → Phase 2 상호 배타적 대안 최소 3개 전개 → Phase 3 강제 Red-Team 반례 공격 3건 + Round 2 원문 반증(**유효 합계 8~16회**).
-2. **차단 URL 1:1 대체 규칙**:
-   - 403/로그인벽/봇차단으로 열리지 않은 URL은 조회 횟수에 미산입하고 GitHub Issues·공식 문서 등 접근 가능한 1차 출처로 즉시 1:1 대체 열람하도록 강제합니다.
-3. **자기 강제 영수증 (`## 검증 메타데이터`)**:
-   - 보고서 말미에 `AUDIT_COUNTS`, `AUDIT_R2_VERIFIED`, `AUDIT_UNVERIFIED_DROPPED` 3줄을 필수 출력하도록 요구합니다. 모델이 Round 2를 건너뛰고 싶어도 구체적 검증·수정 항목을 채워야 하므로 자연스럽게 2라운드가 실행되며, 호출 측(`web_research.py`)에서도 요약 헤더에서 즉시 깊이를 계측할 수 있습니다.
-4. **단일 진실 소스(SSOT)**:
-   - 상세 실행 엔진 규칙은 **제미나이 예약 프롬프트** 한 곳에만 두고, `web_research.py`가 보내는 메일 본문에는 헤더(`REQUEST_ID`, `AS_OF_DATE`, `RESEARCH_MODE`, `RESEARCH_DEPTH`, `MIN_LOOKUPS`)와 충돌 없는 **4줄 실행 앵커**만 첨부합니다.
+### 실증적으로 확인된 단일 호출의 한계
+1. **조기 만족 편향 (Premature Satisfaction Bias)**: 상한만 두는 억제형 프롬프트는 6~8회 조회 후 1라운드 만에 종료되는 경향이 강했습니다. → **하한(Hard Floor) + 분리 Phase Gate + `AUDIT_*` 자기 강제 영수증**으로 해결.
+2. **Classifier Context Rot 및 6분 타임아웃 절벽**: 단일 호출에 30~35회 이상 과도하게 몰아넣으면 긴 컨텍스트에서 검증 누락률이 급증하고 웹 게이트웨이 6분 타임아웃에 걸립니다. → **`Soft-Deadline Circuit Breaker` (4분 경과 또는 유효 조회 24회 도달 시 즉시 Draft 저장)**로 단일 호출을 최적 구간(18~24회)에 고정.
+3. **인용 환각 및 반복 요약 손실**: 스니펫만 요약하면 CLI 플래그·설정 키·버전 경계에서 환각이 발생합니다. → 모든 핵심 근거에 **`URL | QUOTE:"원문 5단어 이상 그대로 복사"`**를 강제하는 Verbatim-Quote 규칙 도입.
+4. **이진 QA의 과삭제 문제**: 독립 검증자가 이진(삭제/유지) 권한을 가지면 정상 통찰까지 과도하게 삭제합니다. → Pass 2에 **삭제 권한 없는 3티어 Triage QA** (`[CONTRADICTED_WITH_QUOTE]` / `[FLAGGED_UNVERIFIED]` / `[SUPPORTED]`) 적용.
 
 ---
 
-## 2. 5단계 출처 엄격 분류 체계
+## 2. 원스톱 2-Pass (`--depth ultra`) 실행 흐름
 
-단순 `[공식]` / `[커뮤니티]` 2분법에서는 제조사 홍보 블로그나 보도자료가 `[공식]`으로 과대 표기되는 문제가 잦았습니다. 이를 5단계로 세분화했습니다:
+`web_research.py send --depth ultra --wait 960 --approved` 실행 시 로컬 Python 프로세스가 AI 토큰 소모 없이 아래 3단계를 자동 연결합니다:
+
+1. **Pass 1 (탐색·합성, 20~24회, <=4분)**:
+   - Phase 0(환경·제약 고정) → Phase 1(공식 스펙 `뼈` + GitHub/커뮤니티 장애 `살` + Absence-First 반례 다축 탐색) → Phase 2(강제 Round 2 원문 대조) → 플랜 B(`Zero-Shared-SPOF`) + 로컬 5분 검증용 `Cheapest Kill-Test` 포함 초안 저장.
+   - 회수 즉시 `*_pass1.md` 백업 생성(Pass 2 지연·실패 시 무손실 폴백 보장).
+2. **로컬 Python 기계 검수 (AI 토큰 0%)**:
+   - `_verify_urls_http()`: 보고서 내 고유 URL 최대 20개를 `urllib` 6스레드로 병렬 점검해 `ok` / `restricted`(401/403/405/429/SSL) / `dead404`(404/410/5xx)로 분류.
+   - `_check_canary()`: 본문 길이, 고유 URL 수, 5단어+ `QUOTE` 수, `AUDIT_COUNTS` 존재 여부를 검사해 무음 강등·누락을 자동 탐지.
+3. **Pass 2 (`ultra_pass2`, Discard-All 클린 컨텍스트, 14~18회, <=4분)**:
+   - Pass 1의 탐색 노이즈에서 분리된 새 호출에 **원래 질문 + 기계 검수 결과(`DEAD_404_URLS`) + Pass 1 원문**만 전달.
+   - 죽은 404 URL 1:1 대체, 코드/CLI 플래그/설정 키/OS 호환성 적대 반증 및 직접 패치, 말미 `## 3티어 독립 검증 리포트 (Pass 2 Triage QA)` 추가.
+
+---
+
+## 3. 5단계 출처 엄격 분류 체계
 
 | 태그 | 엄격 기준 |
 | :--- | :--- |
@@ -40,40 +46,18 @@
 
 ---
 
-## 3. Gmail Draft MIME의 `http://` 자동링크 오염 원인과 정밀 수정
+## 4. Gmail Draft MIME의 `http://` 자동링크 오염 복원
 
-### 발견된 버그
-Gmail 임시보관함으로 회수한 마크다운 보고서에서 `api.example.com`, `*.hcaptcha.com`, `127.0.0.0/8` 같은 스킴 없는 텍스트가 `http://api.example.com`, `*.http://hcaptcha.com`, `http://127.0.0.0/8`로 깨지는 현상이 100% 재현되었습니다.
-
-### 원본 RFC822 MIME 분석 결과
-제미나이가 생성한 Gmail Draft의 `text/html` 원본을 확인한 결과, Gmail은 스킴이 없는 도메인·경로·CIDR을 자동 링크화하면서 다음과 같이 **합성 `http://`를 붙인 리다이렉트 URL**로 변환합니다:
-```text
-`https://www.google.com/url?q=http://api.example.com&amp;source=gmail&amp;ust=...&amp;sa=E`
-`https://www.google.com/url?q=http://127.0.0.0/8%60&amp;source=gmail&amp;ust=...&amp;sa=E`
-```
-반면 원래 `https://` 링크였던 URL은 `q=https://...`로 보존됩니다.
-
-### 정밀 복원 로직 (`_strip_gmail_synthetic_http`)
-`web_research.py`의 `_clean_draft_body()`는 `google.com/url?q=`를 해제할 때:
-- `q`가 `https://`로 시작하면 그대로 유지
-- `q`가 `http://`로 시작할 때 **명시적 `:port`(예: `http://proxy.internal:8080`, `http://localhost:3000`) 또는 `localhost`인 경우만 `http://`를 보존**하고, 그 외 Gmail이 임의 부착한 합성 `http://`만 정밀 제거합니다.
+Gmail 임시보관함 직렬화 시 스킴 없는 도메인(`api.example.com`), 와일드카드(`*.example.net`), CIDR(`127.0.0.0/8`)이 `https://www.google.com/url?q=http://...`로 강제 변환됩니다.
+`web_research.py`의 `_clean_draft_body()` / `_strip_gmail_synthetic_http()`는:
+- `q=https://...`는 원문 유지
+- `q=http://...` 중 **명시적 `:port`(예: `http://proxy.internal:8080`, `http://localhost:3000`) 또는 `localhost`만 보존**하고 나머지 합성 `http://`는 정밀 제거합니다.
 
 ---
 
-## 4. 실측 캘리브레이션 결과 (Google AI Pro)
+## 5. 컨텍스트 절감 및 지연 읽기 (`OMITTED_SECTIONS`)
 
-개선 전·후 실측 비교:
-
-| 지표 | 개선 전 (억제형 프롬프트) | 개선 후 (`research/deep`) | 개선 후 (`reason/deep`) |
-| :--- | :---: | :---: | :---: |
-| **유효 조회 수** | 6~8회 (1패스 종료) | **19~22회** (2라운드) | **13회** (대안 3 + Red-Team 3) |
-| **소요 시간 (`TIMING`)** | ~3분 15초 | **5분 55초 ~ 6분 03초** | **4분 14초 ~ 5분 11초** |
-| **5시간 한도 소비** | ~23.7% / 회 | **~24% / 회** | **~24% / 회** |
-| **5시간 창 가동 횟수** | 4회 | **4회** (4회 연속 실측 **95%**) | **4회** |
-| **`http://` 도메인 오염** | 7~52건 / 보고서 | **0건** | **0건** |
-| **호출 에이전트 컨텍스트 절감** | ~78% | **81.4%** | **80.5%** |
-
-### 핵심 인사이트
-- Gemini Spark 작업의 5시간 한도는 **조회 수(6회 vs 22회)보다 작업 1회 실행 자체의 고정 가중치(~24%) 영향이 훨씬 크다**는 점이 실측으로 확인되었습니다.
-- 덕분에 동일한 5시간 한도(회당 ~24%, 4회 연속 ~95%)로 탐색 깊이와 Round 2 반증 검증 품질을 약 3배 끌어올릴 수 있었습니다.
-- 호출 에이전트(Antigravity / Claude Code) 측면에서는 대기 중 LLM 호출이 0회(로컬 Python IMAP 폴링)이며, 요약 우선 회수(`OMITTED_SECTIONS` 줄 범위 지연 읽기)로 컨텍스트 소모를 80% 이상 절감합니다.
+호출 에이전트(Antigravity / Claude Code)의 컨텍스트 보호를 위해 `web_research.py`는 전문을 `~/.agy_research/reports/<REQUEST_ID>.md`에 저장하고, `stdout`에는 다음 결정 핵심 섹션만 출력합니다:
+- `TIMING`, `CANARY`, `URL_HEALTH`, `DEAD_404_URLS`
+- `3줄 핵심 결론`, `플랜 B / Kill-Test`, `3티어 독립 검증 리포트`, `미확인/충돌/벤더주장`, `1차 출처 URL`, `검증 메타데이터(AUDIT_*)`
+- 생략된 본문 섹션의 정확한 줄 범위(`OMITTED_SECTIONS: ## 검증된 구현 패턴 (L95-L160) | ...`)
